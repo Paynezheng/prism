@@ -1,0 +1,75 @@
+# Configuration template for AI Code Review Service
+# Copy this file to config.yaml and adjust as needed
+
+server:
+  host: "0.0.0.0"
+  port: 16642
+  read_timeout: 30s
+  write_timeout: 30s
+  shutdown_timeout: 30s
+
+log:
+  level: info     # debug, info, warn, error
+  format: json    # json, text
+
+# Task executor configuration
+executor:
+  worker_count: 10   # Number of worker goroutines
+  queue_size: 100   # Task queue capacity
+
+# LLM client configuration
+llm:
+  default_provider: moonshot
+  log_file: log/llm-usage.log
+  stats_flush_interval: 5m
+  providers:
+    - name: openai
+      endpoint: https://api.openai.com/v1
+      api_key: ${LLM_API_KEY}       # From environment variable
+      default_model: gpt-4o
+      timeout: 60s
+      max_retries: 3
+    - name: moonshot
+      endpoint: https://api.moonshot.cn/v1
+      api_key: sk-hQItr2HGKd2313lz0mKA1gHkhJm2KS8wBmXgcB5ws5F9FsWZ       # From environment variable
+      default_model: kimi-k2-thinking
+      timeout: 120s
+      max_retries: 3
+    # - name: deepseek
+    #   endpoint: https://api.deepseek.com/v1
+    #   api_key: ${DEEPSEEK_API_KEY}
+    #   default_model: deepseek-chat
+    #   timeout: 60s
+    #   max_retries: 3
+
+# Git provider configuration
+git:
+  repos_dir: ".ai-review-data/repos"
+  clone_timeout: 5m
+  fetch_timeout: 30s
+  cleanup:
+    enabled: true
+    max_age: 2h
+
+# GitLab configuration
+gitlab:
+  name: gitlab
+  base_url: "http://127.0.0.1:6642"
+  repo_token: glpat-gg1XxZU9zhQWLxhZbr1l4286MQp1OjEH.01.0w1tibtx7      # Clone/fetch permission
+  api_token: glpat-d16LY7UNr54RwdBrcFcv7m86MQp1OjMH.01.0w1hf220v       # API permission (comments, MR info)
+#  webhook_secret: ${GITLAB_WEBHOOK_SECRET}
+  timeout: 30s
+
+# GitHub configuration (optional)
+# github:
+#   name: github
+#   base_url: "https://api.github.com"
+#   repo_token: ${GITHUB_REPO_TOKEN}
+#   api_token: ${GITHUB_API_TOKEN}
+#   webhook_secret: ${GITHUB_WEBHOOK_SECRET}
+#   timeout: 30s
+
+# Webhook configuration
+webhook:
+  gitlab_secret: ${GITLAB_WEBHOOK_SECRET}
+  github_secret: ${GITHUB_WEBHOOK_SECRET}

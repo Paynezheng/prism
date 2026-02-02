@@ -1,0 +1,211 @@
+openapi: 3.0.3
+info:
+  title: Git Provider Webhook API
+  version: 0.1.0
+  description: Webhook endpoint for GitLab/GitHub MR/PR events.
+servers:
+  - url: http://localhost:16642
+paths:
+  /webhook:
+    post:
+      summary: Receive GitLab/GitHub webhook events
+      operationId: receiveWebhook
+      parameters:
+        - in: header
+          name: X-Gitlab-Token
+          required: false
+          schema:
+            type: string
+          description: GitLab webhook token (exact match)
+        - in: header
+          name: X-Hub-Signature-256
+          required: false
+          schema:
+            type: string
+          description: GitHub HMAC signature (sha256=...)
+        - in: header
+          name: X-GitHub-Event
+          required: false
+          schema:
+            type: string
+          description: GitHub event name (pull_request, issue_comment)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/GitLabMergeRequestEvent'
+                - $ref: '#/components/schemas/GitLabNoteEvent'
+                - $ref: '#/components/schemas/GitHubPullRequestEvent'
+                - $ref: '#/components/schemas/GitHubIssueCommentEvent'
+      responses:
+        '200':
+          description: Event accepted or ignored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookResponse'
+        '400':
+          description: Invalid payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Invalid or missing signature
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+components:
+  schemas:
+    WebhookResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: ok
+        message:
+          type: string
+          example: event processed
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          example: invalid signature
+    GitLabMergeRequestEvent:
+      type: object
+      required: [object_kind, project, object_attributes]
+      properties:
+        object_kind:
+          type: string
+          example: merge_request
+        event_type:
+          type: string
+          example: merge_request
+        project:
+          $ref: '#/components/schemas/GitLabProject'
+        object_attributes:
+          $ref: '#/components/schemas/GitLabMergeRequestAttributes'
+    GitLabNoteEvent:
+      type: object
+      required: [object_kind, project, object_attributes]
+      properties:
+        object_kind:
+          type: string
+          example: note
+        event_type:
+          type: string
+          example: note
+        project:
+          $ref: '#/components/schemas/GitLabProject'
+        merge_request:
+          $ref: '#/components/schemas/GitLabMergeRequestAttributes'
+        object_attributes:
+          type: object
+          properties:
+            id:
+              type: integer
+            note:
+              type: string
+            noteable_type:
+              type: string
+              example: MergeRequest
+    GitHubPullRequestEvent:
+      type: object
+      required: [action, pull_request, repository]
+      properties:
+        action:
+          type: string
+          example: opened
+        pull_request:
+          $ref: '#/components/schemas/GitHubPullRequest'
+        repository:
+          $ref: '#/components/schemas/GitHubRepository'
+    GitHubIssueCommentEvent:
+      type: object
+      required: [action, issue, comment, repository]
+      properties:
+        action:
+          type: string
+          example: created
+        issue:
+          $ref: '#/components/schemas/GitHubIssue'
+        comment:
+          $ref: '#/components/schemas/GitHubComment'
+        repository:
+          $ref: '#/components/schemas/GitHubRepository'
+    GitLabProject:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        web_url:
+          type: string
+        git_http_url:
+          type: string
+    GitLabMergeRequestAttributes:
+      type: object
+      properties:
+        iid:
+          type: integer
+        title:
+          type: string
+        description:
+          type: string
+        source_branch:
+          type: string
+        target_branch:
+          type: string
+        state:
+          type: string
+        action:
+          type: string
+    GitHubPullRequest:
+      type: object
+      properties:
+        number:
+          type: integer
+        title:
+          type: string
+        body:
+          type: string
+        head:
+          type: object
+          properties:
+            ref:
+              type: string
+            sha:
+              type: string
+        base:
+          type: object
+          properties:
+            ref:
+              type: string
+    GitHubRepository:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        full_name:
+          type: string
+        clone_url:
+          type: string
+    GitHubIssue:
+      type: object
+      properties:
+        number:
+          type: integer
+    GitHubComment:
+      type: object
+      properties:
+        id:
+          type: integer
+        body:
+          type: string

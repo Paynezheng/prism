@@ -1,0 +1,98 @@
+openapi: 3.0.3
+info:
+  title: AI Code Review Service API - HTTP Server Skeleton
+  description: HTTP API for the AI code review service skeleton (base system endpoints)
+  version: 0.1.0
+
+servers:
+  - url: http://localhost:16642
+    description: Local development server
+
+paths:
+  /health:
+    get:
+      summary: Health check endpoint
+      description: Returns service health status for load balancer probes (liveness)
+      operationId: getHealth
+      tags:
+        - System
+      responses:
+        '200':
+          description: Service is healthy
+          headers:
+            X-Request-ID:
+              schema:
+                type: string
+              description: Request trace ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                status: "ok"
+                timestamp: "2026-01-22T10:30:00Z"
+
+  /ready:
+    get:
+      summary: Readiness check endpoint
+      description: Returns service readiness status for load balancer probes (readiness)
+      operationId: getReady
+      tags:
+        - System
+      responses:
+        '200':
+          description: Service is ready to accept requests
+          headers:
+            X-Request-ID:
+              schema:
+                type: string
+              description: Request trace ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadyResponse'
+              example:
+                status: "ready"
+        '503':
+          description: Service is not ready (shutting down)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadyResponse'
+              example:
+                status: "not_ready"
+
+components:
+  schemas:
+    HealthResponse:
+      type: object
+      required:
+        - status
+        - timestamp
+      properties:
+        status:
+          type: string
+          enum: [ok, error]
+          description: Service health status
+        timestamp:
+          type: string
+          format: date-time
+          description: Health check timestamp
+        version:
+          type: string
+          description: Service version (optional)
+        details:
+          type: object
+          additionalProperties:
+            type: string
+          description: Additional health details (optional)
+
+    ReadyResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum: [ready, not_ready]
+          description: Service readiness status
