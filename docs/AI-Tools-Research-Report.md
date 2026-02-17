@@ -1,3 +1,191 @@
+# AI 开发工具调研报告（精简版）
+
+> 调研日期：2026年2月
+> 目标：为“AI Code Review 服务（支持 agent 能力/skills）”选型与拆解可参考的开源实现
+
+---
+
+## 结论（先看这段就够）
+
+1. **不要把 review 当成“把 diff 喂给模型”**：高质量 review 的关键是“证据包（Evidence Pack）+ 工具证据 + 结构化输出”。
+2. **agent 能力很适合用来做取证与补上下文**（搜索调用点、读定义、跑 lint/test/扫描），但 **review 结论需要强约束**（schema、证据引用、置信度、去重与冲突处理）。
+3. **skills/规则包非常适合用于“不同模块不同规则”**：用 Router（按路径/语言/labels/CODEOWNERS/风险信号）选择 skills，再由 Aggregator 合并输出。
+
+---
+
+## 你真正需要参考的开源项目（主清单）
+
+### 1) AI Code Review / PR Bot（最贴近你的目标）
+
+- **PR-Agent (Qodo)**：成熟的 PR 交互形态（review/describe/improve/ask 等），适合学习：
+  - PR 事件驱动、评论/行内建议的产出格式
+  - 审查提示与风格配置
+  - 企业集成思路（多平台、多模型、可配置）
+  - https://github.com/qodo-ai/pr-agent
+
+- **Sweep**：更“agentic”的闭环（理解需求→改代码→自检→提 PR），适合学习：
+  - 多步工具调用与失败恢复
+  - patch/diff 驱动的修改闭环
+  - https://github.com/sweepai/sweep
+
+- **SWE-agent**（研究型但很有价值）：适合学习：
+  - 可回放轨迹、可评测的 agent loop
+  - 工具调用与迭代策略
+  - https://github.com/princeton-nlp/SWE-agent
+
+### 2) 编程 agent（上下文构建与工具调用范式）
+
+- **OpenHands**（原 OpenDevin）：适合学习：
+  - “终端/编辑器/浏览器”工具链式 agent 的组织方式
+  - 沙箱与执行环境隔离的思路
+  - https://github.com/All-Hands-AI/OpenHands
+
+### 3) Context Builder / IDE 助手（最值得抄的上下文策略）
+
+- **Cline（VS Code agent）**：适合学习：
+  - 上下文选择（文件/片段）与窗口管理
+  - 工具扩展协议（MCP 生态）
+  - https://github.com/cline/cline
+
+- **Continue（开源 IDE 助手）**：适合学习：
+  - IDE 内的上下文提供者（选区/符号/检索）
+  - 企业落地常见形态（可配置、可扩展）
+  - https://github.com/continuedev/continue
+
+- **Aider（CLI + git diff）**：适合学习：
+  - 以 diff/patch 为中心的编辑循环
+  - 用 Tree-sitter 做代码库映射/摘要的思路
+  - https://github.com/Aider-AI/aider
+
+- **Repomix（打包/压缩/可作为 MCP 工具）**：适合学习：
+  - 代码打包、压缩、token 统计
+  - MCP 工具化输出
+  - https://github.com/yamadashy/repomix
+
+---
+
+## 先进 AI Review 的“最小正确实现”（建议照这个做）
+
+### 1) 把输入从 Diff 升级为 Evidence Pack
+
+Evidence Pack = “让模型下结论所需的最小证据集合”，建议包含：
+
+- **Intent**：PR 标题/描述、关联 issue、commit message
+- **Change summary**：每个文件的变更摘要（增删改的大意，不是原始 diff 复读）
+- **Symbol context**：从 diff 提取的关键符号（函数/类/配置项）及其定义、完整函数体、相邻注释/类型
+- **Call sites**：关键符号的引用点（3-10 处）
+- **Tests & specs**：相关测试文件、契约/Schema/迁移脚本
+- **Tool evidence**：lint/typecheck/test/semgrep 的摘要结果（失败则包含关键报错与堆栈摘要）
+- **Repo policies**：团队规范（目录约定、禁用 API、安全/性能红线）
+
+核心原则：**所有 review 结论必须能“指向证据”**。
+
+### 2) 两段式（推荐）：“取证 agent” + “写结论 reviewer”
+
+- **Evidence Agent（可用 bash/工具）**
+  - 只负责补上下文与跑工具
+  - 产出稳定的 Evidence Pack
+
+- **Review Writer（不跑工具）**
+  - 只根据 Evidence Pack 输出结构化 findings
+  - 强制 schema：severity / confidence / category / evidence / suggestion / blocking
+
+这样做的好处：质量更稳定、成本更可控、也更好做审计与回放。
+
+### 3) 多轮策略（固定流程，别让 agent 自由漂移）
+
+- Pass A：快速风险扫描（安全/权限/迁移/向后兼容/数据一致性）
+- Pass B：对高风险点补证据（再检索/再跑工具）
+- Pass C：生成最终 PR 评论（更短、更确定、更可执行）
+
+---
+
+## Skills（规则包/能力包）如何用于“不同模块不同审查规则”
+
+### 1) 推荐架构：Router → Skills → Aggregator
+
+- **Router**：根据路径/语言/labels/CODEOWNERS/风险信号选择 skills
+- **Skills**：每个 skill 专注一个领域（迁移安全/鉴权安全/性能/前端规范等）
+- **Aggregator**：去重、合并、排序、冲突处理，生成最终统一输出
+
+### 2) skill 的分级（建议从简单到复杂逐步演进）
+
+1) Prompt-only：不跑命令，仅“规则化审查”
+2) Evidence：允许只读取证（git/rg）
+3) Tool-assisted：允许跑受控工具（lint/typecheck/test/semgrep），以工具结果为证据
+
+### 3) 冲突与一致性（必须设计）
+
+- 同一行/同一问题：按 `priority` 选主结论，其余作为补充
+- 不同 skill 结论相反：谁能提供更强证据谁优先；否则标记“需人工确认”
+- 限制输出：`max_findings`，避免刷屏
+
+### 4) 最小配置示例（你可以直接用作服务配置入口）
+
+```yaml
+# .ai_review.yml
+router:
+  - match:
+      paths: ["db/migrations/**", "schema/**"]
+    use: ["migration_safety"]
+
+  - match:
+      paths: ["services/payment/**"]
+      labels_any: ["security"]
+    use: ["authz_security", "secrets_scan"]
+
+skills:
+  migration_safety:
+    priority: 100
+    tools_allowed: ["git", "rg"]
+    checks: ["backward_compatibility", "rollback_plan"]
+
+  secrets_scan:
+    priority: 90
+    tools_allowed: ["git", "rg", "semgrep"]
+    semgrep_ruleset: "p/secrets"
+
+output:
+  schema: "findings_v1"
+  require_evidence: true
+  max_findings: 20
+```
+
+---
+
+## 技术选型（做 AI review 服务时真正该选的东西）
+
+### 1) 代码与上下文处理
+
+- **Tree-sitter**：跨语言语法树/符号提取（函数/类/导入/调用），用于“符号级上下文”
+- **ripgrep / git grep**：高性价比检索工具（比向量检索更确定，适合第一阶段取证）
+- **RAG/向量索引（可选）**：当仓库很大、需要跨模块语义检索时再上；否则先用结构化索引 + grep
+- **Token 预算策略**：Evidence Pack 必须可裁剪（优先：意图/工具证据/关键符号/关键调用点）
+
+### 2) 工具执行与安全
+
+- **工具白名单 + 超时 + 输出截断**：避免 agent 乱跑命令导致成本与风险失控
+- **沙箱执行**：容器/受限权限的 runner（尤其是要跑测试或构建时）
+- **密钥与脱敏**：日志里不得出现 token/密钥/内部 URL
+
+### 3) 输出与可观测性
+
+- **结构化输出 schema**：让评论可合并、可排序、可做统计
+- **轨迹记录**：每次审查保存：证据包、工具调用摘要、提示词版本、模型输出与最终评论
+- **回放与回归**：用历史 PR 作为 golden set 做对比（误报率/采纳率/耗时/成本）
+
+---
+
+## 附：参考链接（精简）
+
+- PR-Agent: https://github.com/qodo-ai/pr-agent
+- Sweep: https://github.com/sweepai/sweep
+- SWE-agent: https://github.com/princeton-nlp/SWE-agent
+- OpenHands: https://github.com/All-Hands-AI/OpenHands
+- Cline: https://github.com/cline/cline
+- Continue: https://github.com/continuedev/continue
+- Aider: https://github.com/Aider-AI/aider
+- Repomix: https://github.com/yamadashy/repomix
 # AI 开发工具调研报告
 
 > 调研日期：2026年2月
@@ -296,6 +484,84 @@ PR 事件 → 规划(Plan) → 拉上下文(Context) → 跑工具(Tools) → �
 - Pass A：快速风险扫描（安全/数据一致性/权限/迁移/回滚）
 - Pass B：对高风险符号做深入审查（必要时补跑工具）
 - Pass C：生成最终面向人的评论（更短、更确定、更可执行）
+
+#### 6. Skills（规则包/能力包）在 AI Review 中怎么做
+
+像 Claude Code 这类工具的 skill，本质上是“可插拔的策略 + 受控工具集 + 固定输出结构”。把它迁移到 AI review 非常合适：你可以让不同目录/模块/语言走不同审查规则，同时把审查的一致性与可审计性保住。
+
+**推荐架构：Router → Skills → Aggregator**
+
+```
+PR/Diff
+  ↓
+Skill Router（基于路径/语言/标签/风险信号选择 skills）
+  ↓
+Skill 执行（各自拉上下文 + 可选跑工具 + 产出结构化 findings）
+  ↓
+Aggregator（去重/合并/排序/生成最终 PR 评论）
+```
+
+**Skill 的三种常见形态（建议从 1→3 逐步演进）：**
+1) **Prompt-only Skill**：只做规则化审查（比如“React hooks 规范检查”），不跑命令
+2) **Evidence Skill**：允许执行少量只读工具（`rg`/`git show`/`git grep`）补上下文
+3) **Tool-assisted Skill**：允许跑受控质量工具（lint/typecheck/test/semgrep），把结果作为证据
+
+**Skill Router 的选择信号（越简单越可靠）：**
+- 路径/目录：`services/payment/**`、`infra/**`、`db/migrations/**`
+- 语言/构建系统：`tsconfig.json`、`go.mod`、`pyproject.toml`
+- CODEOWNERS/团队：按目录映射到不同规则集
+- PR labels：`security`、`performance`、`migration`
+- Diff 风险信号：权限/鉴权、SQL/迁移、加密、反序列化、网络/文件 IO
+
+**Skill 的输入/输出要标准化（否则不可维护）：**
+- 输入（最小）：`diff_summary`、`touched_files`、`evidence_pack`、`repo_policies`
+- 输出（必须结构化）：findings 列表（severity/confidence/category/evidence/suggestion）
+
+**冲突处理（很关键）：**
+- 同一行/同一问题：按 `skill_priority` 选择一个“主结论”，其余做补充
+- 多 skill 给出相反建议：强制要求引用证据；证据更充分者优先；否则标记为“需要人工确认”
+
+**配置建议（示例，可作为你服务的最小配置文件）：**
+
+```yaml
+# .ai_review.yml
+router:
+  - match:
+      paths: ["db/migrations/**", "schema/**"]
+    use: ["migration_safety"]
+
+  - match:
+      paths: ["services/payment/**"]
+      labels_any: ["security"]
+    use: ["authz_security", "secrets_scan"]
+
+  - match:
+      languages: ["typescript"]
+    use: ["ts_strictness", "node_runtime_safety"]
+
+skills:
+  migration_safety:
+    priority: 100
+    tools_allowed: ["git", "rg"]
+    checks:
+      - "backward_compatibility"
+      - "rollback_plan"
+
+  secrets_scan:
+    priority: 90
+    tools_allowed: ["git", "rg", "semgrep"]
+    semgrep_ruleset: "p/secrets"
+
+output:
+  schema: "findings_v1"
+  max_findings: 20
+  require_evidence: true
+```
+
+**落地建议（避免把系统做复杂）：**
+- 先做“目录级 ruleset”，不要一上来做“按函数/类级别动态挑 skill”
+- 每个 skill 限制工具、超时和输出体积；把所有工具输出压缩为摘要再喂模型
+- 用一批历史 PR 做 golden set，回归指标至少包括：误报率、采纳率、平均耗时、每 PR 成本
 
 ---
 
